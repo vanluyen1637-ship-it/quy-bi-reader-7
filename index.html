@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Quỷ Bí Reader - Pro</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>
+    <style>
+        :root { --hako: #36a189; --bg: #1a1a1a; --text: #ccc; --card: #242424; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding-bottom: 80px; overflow-x: hidden; }
+        
+        /* Header */
+        header { background: #000; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1000; border-bottom: 1px solid #333; }
+        
+        /* Sidebar & Overlay */
+        #sidebar { position: fixed; left: -280px; top: 0; width: 280px; height: 100%; background: #222; z-index: 2000; transition: 0.3s; overflow-y: auto; box-shadow: 2px 0 15px rgba(0,0,0,0.5); }
+        #sidebar.open { left: 0; }
+        #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; z-index: 1500; }
+
+        /* Nội dung truyện */
+        #viewer { max-width: 800px; margin: 0 auto; padding: 20px; line-height: 1.8; font-size: 20px; }
+        p { margin-bottom: 1.5em; padding: 10px; border-radius: 8px; transition: 0.3s; border-left: 3px solid transparent; }
+        .reading-active { background: rgba(54, 161, 137, 0.15) !important; border-left-color: var(--hako); color: #fff; }
+
+        /* Thanh Bottom Bar Siêu Gọn */
+        .bottom-bar { 
+            position: fixed; bottom: 0; left: 0; right: 0; 
+            background: rgba(10,10,10,0.95); backdrop-filter: blur(10px);
+            padding: 10px 20px; display: flex; align-items: center; justify-content: space-between;
+            border-top: 1px solid #333; z-index: 1000;
+        }
+        .play-btn { width: 50px; height: 50px; border-radius: 50%; background: var(--hako); border: none; color: white; font-size: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 10px var(--hako); }
+        .nav-group { display: flex; gap: 15px; align-items: center; }
+        .icon-btn { background: none; border: none; color: #888; font-size: 20px; cursor: pointer; padding: 5px; }
+        .icon-btn:active { color: var(--hako); }
+
+        /* Bảng cài đặt ẩn (Settings Popup) */
+        #settingsPanel { 
+            position: fixed; bottom: 85px; right: 20px; 
+            background: #282828; padding: 15px; border-radius: 12px; 
+            box-shadow: 0 5px 20px rgba(0,0,0,0.5); display: none; 
+            flex-direction: column; gap: 12px; z-index: 1100; min-width: 200px;
+            border: 1px solid #444;
+        }
+        .setting-item { display: flex; flex-direction: column; gap: 5px; }
+        .setting-item label { font-size: 11px; color: #888; text-transform: uppercase; }
+        
+        select, input[type="range"] { background: #1a1a1a; color: #fff; border: 1px solid #444; padding: 6px; border-radius: 4px; font-size: 13px; }
+    </style>
+</head>
+<body onclick="initAudio()">
+
+<div id="sidebar">
+    <h3 style="background:var(--hako); margin:0; padding:20px; font-size:16px;">MỤC LỤC</h3>
+    <div id="chapList"></div>
+    <h3 style="background:#333; margin:0; padding:15px; font-size:14px;">BOOKMARKS</h3>
+    <div id="bookmarkList" style="padding:5px;"></div>
+</div>
+<div id="overlay"></div>
+
+<header>
+    <button onclick="toggleMenu()" style="background:none; color:#fff; border:none; font-size:24px;">☰</button>
+    <div id="curTitle" style="font-size:13px; color:var(--hako); font-weight:bold; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Quỷ Bí Chi Chủ</div>
+    <button onclick="addBookmark()" style="background:none; border:none; color:#ffeb3b; font-size:20px;">★</button>
+</header>
+
+<input type="file" id="fileIn" accept=".epub" style="display:none;">
+
+<div id="viewer">
+    <div style="text-align: center; margin-top: 100px; opacity: 0.5;">
+        <button onclick="document.getElementById('fileIn').click()" style="background:var(--hako); color:white; border:none; padding:12px 25px; border-radius:30px; font-weight:bold;">MỞ FILE EPUB</button>
+        <p style="font-size:14px; margin-top:20px;">Chạm vào đây để kích hoạt giọng nói</p>
+    </div>
+</div>
+
+<div id="settingsPanel">
+    <div class="setting-item">
+        <label>Giọng đọc</label>
+        <select id="voiceSel"><option>Đang tải...</option></select>
+    </div>
+    <div class="setting-item">
+        <label>Tốc độ: <span id="rateVal">1.1</span>x</label>
+        <input type="range" id="rateInput" min="0.5" max="2" value="1.1" step="0.1" oninput="document.getElementById('rateVal').innerText = this.value">
+    </div>
+</div>
+
+<div class="bottom-bar">
+    <div class="nav-group">
+        <button class="icon-btn" onclick="prevChap()">⏮</button>
+    </div>
+
+    <button class="play-btn" id="playBtn" onclick="togglePlay()">▶</button>
+
+    <div class="nav-group">
+        <button class="icon-btn" onclick="nextChap()">⏭</button>
+        <button class="icon-btn" onclick="toggleSettings()" id="settingsBtn">⚙️</button>
+    </div>
+</div>
+
+<script>
+    let book, isReading = false, lineIdx = 0, chapters = [], currentChapIdx = 0;
+    const synth = window.speechSynthesis;
+
+    // --- TTS & SETTINGS ---
+    function initAudio() { if (synth.getVoices().length === 0) synth.getVoices(); loadVoices(); }
+    
+    function loadVoices() {
+        let voices = synth.getVoices();
+        if (voices.length === 0) return;
+        const viVoices = voices.filter(v => v.lang.includes('vi'));
+        document.getElementById('voiceSel').innerHTML = (viVoices.length > 0 ? viVoices : voices)
+            .map(v => `<option value="${v.name}">${v.name.substring(0,25)}</option>`).join('');
+    }
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+
+    function toggleSettings() {
+        const panel = document.getElementById('settingsPanel');
+        panel.style.display = (panel.style.display === 'flex') ? 'none' : 'flex';
+    }
+
+    // --- CƠ SỞ DỮ LIỆU & FILE ---
+    const dbReq = indexedDB.open("QuyBiDB", 1);
+    let db;
+    dbReq.onupgradeneeded = e => e.target.result.createObjectStore("files");
+    dbReq.onsuccess = e => { db = e.target.result; autoLoad(); };
+
+    function autoLoad() {
+        db.transaction("files").objectStore("files").get("lastEpub").onsuccess = e => {
+            if (e.target.result) initBook(e.target.result);
+        };
+    }
+
+    document.getElementById('fileIn').onchange = e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = e => {
+            const blob = new Blob([e.target.result], {type: "application/epub+zip"});
+            db.transaction("files", "readwrite").objectStore("files").put(blob, "lastEpub");
+            initBook(blob);
+        };
+        reader.readAsArrayBuffer(file);
+    };
+
+    async function initBook(data) {
+        book = ePub(data);
+        const nav = await book.loaded.navigation;
+        chapters = nav.toc;
+        document.getElementById('chapList').innerHTML = chapters.map((c, i) => `<div class="chap-item" onclick="loadChapter(${i});toggleMenu();">${c.label}</div>`).join('');
+        currentChapIdx = parseInt(localStorage.getItem('lastChap')) || 0;
+        lineIdx = parseInt(localStorage.getItem('lastLine')) || 0;
+        loadChapter(currentChapIdx, lineIdx);
+        renderBookmarks();
+    }
+
+    async function loadChapter(idx, startLine = 0) {
+        stopRead();
+        currentChapIdx = idx;
+        localStorage.setItem('lastChap', idx);
+        document.getElementById('viewer').innerHTML = "<p style='text-align:center'>Đang chuẩn bị trang viết...</p>";
+        const section = book.spine.get(chapters[idx].href);
+        const doc = await section.load(book.load.bind(book));
+        const paras = Array.from(doc.querySelectorAll('p, div, span, h1, h2, h3, li')).map(p => p.innerText.trim()).filter(t => t.length > 20);
+        document.getElementById('curTitle').innerText = chapters[idx].label;
+        document.getElementById('viewer').innerHTML = paras.map((t, i) => `<p id="L-${i}" onclick="jumpTo(${i})">${t}</p>`).join('');
+        lineIdx = startLine;
+        setTimeout(() => { document.getElementById(`L-${lineIdx}`)?.scrollIntoView({block:'center'}); }, 300);
+    }
+
+    function speak() {
+        if (!isReading) return;
+        const lines = document.querySelectorAll('#viewer p');
+        if (lineIdx >= lines.length) { nextChap(); return; }
+        
+        lines.forEach(l => l.classList.remove('reading-active'));
+        const l = lines[lineIdx];
+        l.classList.add('reading-active');
+        l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        localStorage.setItem('lastLine', lineIdx);
+
+        const utt = new SpeechSynthesisUtterance(l.innerText);
+        utt.voice = synth.getVoices().find(v => v.name === document.getElementById('voiceSel').value);
+        utt.rate = parseFloat(document.getElementById('rateInput').value);
+
+        utt.onend = () => { if(isReading) { lineIdx++; speak(); } };
+        synth.speak(utt);
+    }
+
+    // --- ĐIỀU KHIỂN ---
+    function togglePlay() { 
+        if(isReading) stopRead(); 
+        else { isReading = true; document.getElementById('playBtn').innerText = "⏸"; speak(); } 
+    }
+    function stopRead() { isReading = false; synth.cancel(); document.getElementById('playBtn').innerText = "▶"; }
+    function jumpTo(i) { stopRead(); lineIdx = i; togglePlay(); }
+    function nextChap() { if(currentChapIdx < chapters.length-1) loadChapter(currentChapIdx+1); }
+    function prevChap() { if(currentChapIdx > 0) loadChapter(currentChapIdx-1); }
+    function toggleMenu() { 
+        const open = document.getElementById('sidebar').classList.toggle('open');
+        document.getElementById('overlay').style.display = open ? 'block' : 'none';
+    }
+    document.getElementById('overlay').onclick = toggleMenu;
+
+    // BOOKMARK
+    function addBookmark() {
+        let bms = JSON.parse(localStorage.getItem('bookmarks') || "[]");
+        bms.push({ chapIdx: currentChapIdx, lineIdx: lineIdx, label: chapters[currentChapIdx].label });
+        localStorage.setItem('bookmarks', JSON.stringify(bms));
+        renderBookmarks();
+    }
+    function renderBookmarks() {
+        const bms = JSON.parse(localStorage.getItem('bookmarks') || "[]");
+        document.getElementById('bookmarkList').innerHTML = bms.map((b, i) => `
+            <div style="font-size:12px; color:#ffeb3b; padding:12px; border-bottom:1px solid #444;" onclick="loadChapter(${b.chapIdx}, ${b.lineIdx});toggleMenu();">
+                ★ ${b.label} <span style="float:right;color:#666" onclick="event.stopPropagation();deleteBm(${i})">✕</span>
+            </div>`).join('');
+    }
+    function deleteBm(i) {
+        let bms = JSON.parse(localStorage.getItem('bookmarks') || "[]");
+        bms.splice(i, 1);
+        localStorage.setItem('bookmarks', JSON.stringify(bms));
+        renderBookmarks();
+    }
+</script>
+</body>
+</html>
